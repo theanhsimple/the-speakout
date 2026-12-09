@@ -151,7 +151,7 @@ label.f .hint{font-weight:400;color:var(--muted);font-size:12px}
 /* tab bar */
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--surface);border-top:1px solid var(--line);
   padding:6px max(8px,env(safe-area-inset-right,0px)) calc(6px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
-nav.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+nav.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
 nav.tabs button{border:0;background:none;padding:6px 2px;border-radius:10px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--muted);min-height:52px}
 nav.tabs button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav.tabs button[aria-current="page"]{color:var(--accent);background:var(--accent-soft)}
@@ -174,6 +174,7 @@ nav.tabs button[aria-current="page"]{color:var(--accent);background:var(--accent
     <button data-tab="study"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="13" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v11"/></svg>Học thẻ</button>
     <button data-tab="build"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="4" width="7" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/></svg>Ghép câu</button>
     <button data-tab="browse"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Kho thẻ</button>
+    <button data-tab="dict"><svg viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/><path d="M9 8h5"/></svg>Từ điển</button>
     <button data-tab="more"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Thêm thẻ</button>
   </div>
 </nav>
@@ -596,7 +597,7 @@ let tab="home";
 const view=$("#view");
 function toast(msg){const t=document.createElement("div");t.className="toast";t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
 function setTab(t){tab=t; document.querySelectorAll("nav.tabs button").forEach(b=>{if(b.dataset.tab===t)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current")}); render(); window.scrollTo(0,0)}
-function render(){ ({home:renderHome,study:renderStudy,build:renderBuild,browse:renderBrowse,more:renderMore})[tab]() }
+function render(){ ({home:renderHome,study:renderStudy,build:renderBuild,browse:renderBrowse,dict:renderDict,more:renderMore})[tab]() }
 function rerenderSoft(){ buildNotes(); if(tab==="home"||tab==="browse") render(); else if(tab==="study"&&!session.cur) renderStudy() }
 
 function deckCounts(){
@@ -842,12 +843,59 @@ function renderBrowse(){
   view.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{EDIT=b.dataset.edit;setTab("more")});
 }
 
+/* --- Từ điển (Bổ sung: từ 2 bộ Anki của bạn) ---
+   dict/tu-dien.json: [từ, IPA, loại từ, nghĩa Việt, quyển 4000 EEW (0 = không có), có trong bộ 3000 từ (1/0)] */
+let DICT=null, DICT_ERR=false, DQ={q:"",lvl:"all"}, PREFILL=null;
+async function loadDict(){
+  if(DICT||DICT_ERR) return;
+  try{const r=await fetch("dict/tu-dien.json"); if(!r.ok) throw 0; DICT=await r.json()}catch(e){DICT_ERR=true}
+  if(tab==="dict") renderDict();
+}
+function dictSearch(){
+  const q=DQ.q.trim().toLowerCase(); if(!DICT) return [];
+  const lv=DQ.lvl, ok=r=>lv==="all"||(lv==="3000"?r[5]:String(r[4])===lv);
+  if(!q) return DICT.filter(ok).slice(0,40);
+  const a=[],b=[],c=[];
+  for(const r of DICT){ if(!ok(r)) continue; const w=r[0].toLowerCase();
+    if(w===q) a.push(r); else if(w.startsWith(q)) b.push(r); else if(r[3].toLowerCase().includes(q)) c.push(r);
+    if(a.length+b.length>=60) break }
+  return a.concat(b,c).slice(0,60);
+}
+function renderDict(){
+  buildNotes();
+  if(!DICT&&!DICT_ERR){view.innerHTML=`<div class="panel small muted">Đang mở từ điển…</div>`; loadDict(); return}
+  if(DICT_ERR){view.innerHTML=`<div class="panel small">Không mở được từ điển. Hãy kiểm tra mạng rồi thử lại.</div>`; DICT_ERR=false; return}
+  const list=dictSearch(), have=new Set(NOTES.map(n=>plain(n.word).toLowerCase()));
+  const lvOpts=[["all","Tất cả"],["3000","3000 từ thông dụng"],["1","4000 EEW · Book 1"],["2","Book 2"],["3","Book 3"],["4","Book 4"],["5","Book 5"],["6","Book 6"]];
+  view.innerHTML=`<div class="notice small" style="margin-bottom:10px"><span class="badge extra">Bổ sung</span> ${DICT.length.toLocaleString("vi")} từ từ hai bộ Anki “3000 từ thông dụng” và “4000 Essential English Words”. Không phải nội dung sách Speakout. Dùng để tra nhanh; học chính vẫn theo bộ thẻ của từng Unit.</div>
+  <div class="search"><input type="search" id="dq" placeholder="Gõ từ tiếng Anh hoặc nghĩa tiếng Việt" value="${esc(DQ.q)}" aria-label="Tra từ điển">
+    <select id="dl" aria-label="Lọc theo bộ" style="max-width:42%">${lvOpts.map(([v,t])=>`<option value="${v}" ${DQ.lvl===v?"selected":""}>${t}</option>`).join("")}</select></div>
+  <div class="small muted" style="margin-bottom:8px">${DQ.q.trim()?list.length+(list.length>=60?"+":"")+" kết quả":"Gõ để tra. Đang hiện vài từ đầu tiên."}</div>
+  <div class="list">${list.map(r=>{const [w,ipa,pos,vi,bk,s3]=r, inDeck=have.has(w.toLowerCase());
+    return `<div class="item"><div class="more" style="padding-top:12px">
+      <div class="row">${sayBtn(w)}<div style="flex:1;min-width:0"><div class="w" style="font-family:var(--font-word);font-size:20px">${esc(w)}</div>
+        <div class="small muted">${esc(ipa)}${pos?" · "+esc(pos):""}${s3?" · 3000 từ":""}${bk?" · 4000 EEW Book "+bk:""}</div></div></div>
+      <div>${vi?esc(vi):`<span class="small muted">Bộ 4000 EEW không có nghĩa tiếng Việt. Bạn có thể tự điền khi thêm thẻ.</span>`}</div>
+      <div class="row">${inDeck?`<span class="small muted">Đã có trong kho thẻ</span>`:`<button class="btn ghost small" data-addw="${esc(w)}">Thêm vào Từ của tôi</button>`}</div>
+    </div></div>`}).join("")||`<div class="item"><div class="more" style="padding-top:14px">Không tìm thấy từ này.</div></div>`}</div>`;
+  const dq=$("#dq"); dq.oninput=()=>{DQ.q=dq.value; const pos=dq.selectionStart; renderDict(); const n=$("#dq"); n.focus(); try{n.setSelectionRange(pos,pos)}catch(e){}};
+  $("#dl").onchange=e=>{DQ.lvl=e.target.value;renderDict()};
+  view.querySelectorAll("[data-addw]").forEach(b=>b.onclick=()=>{
+    const r=DICT.find(x=>x[0]===b.dataset.addw); if(!r) return;
+    const [w,ipa,pos,vi]=r;
+    if(!vi){PREFILL={word:w,ipa,pos};setTab("more");toast("Điền nghĩa tiếng Việt rồi bấm Thêm thẻ");return}
+    const now=Date.now(), id="mine-"+now.toString(36);
+    S.notes[id]={id,custom:true,created:now,upd:now,data:{word:w,vi,ipa,pos,ex:"",exVi:"",tip:"Từ điển bổ sung",exSrc:"me"}};
+    S.settings.decks.mine=true; S.settings.upd=now; save(); toast("Đã thêm “"+w+"” vào bộ Từ của tôi"); renderDict()});
+}
+
 /* --- Thêm thẻ & cài đặt --- */
 let EDIT=null;
 function renderMore(){
   buildNotes();
   const n=EDIT?NOTES.find(x=>x.id===EDIT):null;
-  const v=k=>esc(n?n[k]||"":"");
+  const pf=(!n&&PREFILL)||{}; PREFILL=null;
+  const v=k=>esc(n?n[k]||"":pf[k]||"");
   view.innerHTML=`<h2 style="margin-top:6px">${n?"Sửa thẻ":"Thêm thẻ mới"}</h2>
   <form class="panel form" id="addf" autocomplete="off">
     ${n&&!n.custom?`<div class="notice small">Thẻ này lấy từ sách. Bản sửa của bạn được lưu đè lên, tiến độ học giữ nguyên.</div>`:""}
